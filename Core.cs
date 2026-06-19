@@ -27,7 +27,7 @@ using UnityEngine;
 
 
 
-[assembly: MelonInfo(typeof(Blasphemous2Mod.Core), "Blasphemous2Mod", "1.0.5", "jw11-modder", null)]
+[assembly: MelonInfo(typeof(Blasphemous2Mod.Core), "Blasphemous2Mod", "1.0.6", "jw11-modder", null)]
 [assembly: MelonGame("The Game Kitchen", "Blasphemous 2")]
 
 namespace Blasphemous2Mod
@@ -42,7 +42,6 @@ namespace Blasphemous2Mod
         private static MelonPreferences_Entry<bool> configNoPlayerDamage;
         private static MelonPreferences_Entry<bool> configInfiniteFervor;
         private static MelonPreferences_Entry<bool> configInfiniteWSkill;
-        //private static MelonPreferences_Entry<bool> configNoGuilt;
         private static MelonPreferences_Entry<bool> configInfiniteBile;
         private static MelonPreferences_Entry<bool> configInfiniteJump;
         private static MelonPreferences_Entry<bool> configInfiniteDash;
@@ -55,7 +54,7 @@ namespace Blasphemous2Mod
         private static MelonPreferences_Entry<float> configPlayerMovementMultiplier;
         private static MelonPreferences_Entry<float> configTearsMultiplier;
         private static MelonPreferences_Entry<float> configPlayerExperienceMultiplier;
-        //private static MelonPreferences_Entry<float> configPlayerHuntPointsMultiplier;
+        private static MelonPreferences_Entry<float> configParryWindowMultiplier;
 
         private static GuiltComponent playerGuilt;
         private static InventoryComponent playerInventory;
@@ -139,13 +138,14 @@ namespace Blasphemous2Mod
             configInfiniteDash = ToggleCategory.CreateEntry<bool>("configInfiniteDash", false, "Unlimited dash");
             configFreeUnlock = ToggleCategory.CreateEntry<bool>("configFreeUnlock", false, "Free weapon memory unlock");
             //configInfiniteItems = ToggleCategory.CreateEntry<bool>("configInfiniteItems", false, "Items amount doesn't decrease");
-            //configAlwaysWarp = ToggleCategory.CreateEntry<bool>("configAlwaysWarp", false, "Enable warp to checkpoint without opening seals");
+            //configAlwaysWarp = ToggleCategory.CreateEntry<bool>("configAlwaysWarp", false, "Enable warp to any potential target");
             //configShowMap = ToggleCategory.CreateEntry<bool>("configShowMap", false, "Reveal area map on enter");
 
             configPlayerDamageMultiplier = MultiplierFloatCategory.CreateEntry<float>("configPlayerDamageMultiplier", 1f, "Player damage multiplier", validator: new ValueRange<float>(1f, 20f));
             configPlayerMovementMultiplier = MultiplierFloatCategory.CreateEntry<float>("configPlayerMovementMultiplier", 1f, "Player movement speed multiplier", validator: new ValueRange<float>(1f, 5f));
             configTearsMultiplier = MultiplierFloatCategory.CreateEntry<float>("configTearsMultiplier", 1f, "Tears gain multiplier", validator: new ValueRange<float>(1f, 20f));
             configPlayerExperienceMultiplier = MultiplierFloatCategory.CreateEntry<float>("configPlayerExperienceMultiplier", 1f, "Experience (orbs) gain multiplier", validator: new ValueRange<float>(1f, 20f));
+            configParryWindowMultiplier = MultiplierFloatCategory.CreateEntry<float>("configParryWindowMultiplier", 1f, "Parry window multiplier", validator: new ValueRange<float>(1f, 5f));
 
             JModStyleH.alignment = TextAnchor.MiddleCenter;
             JModStyleH.fontSize = 20;
@@ -358,7 +358,6 @@ namespace Blasphemous2Mod
             {
                 if (!configInfiniteWSkill.Value)
                     return true;
-                //Log("Enabled health consumption 0");
                 __instance?.HpDrainPercentage = 0;
                 return true;
             }
@@ -386,7 +385,6 @@ namespace Blasphemous2Mod
             {
                 if (!configInfiniteWSkill.Value)
                     return true;
-                //Log("Update Mea Culpa Berserk Mode timers: duration " + __instance.berserkModeDuration + " time left " + __instance.berserkModeTimeleft);
                 if (__instance.berserkModeTimeleft > 0)
                     __instance.berserkModeTimeleft = __instance.berserkModeDuration;
                 return true;
@@ -488,7 +486,7 @@ namespace Blasphemous2Mod
                 if (!configInfiniteItems.Value)
                     return true;
                 stack = 0;
-                Log("No items removed from inventory");
+                //Log("No items removed from inventory");
                 return true;
             }
         }
@@ -501,7 +499,7 @@ namespace Blasphemous2Mod
                 if (!configInfiniteItems.Value)
                     return true;
                 
-                Log("Consumed item ID: " + itemID.caption);
+                //Log("Consumed item ID: " + itemID.caption);
                 __instance.AddItemAsync(itemID);
                 return true;
             }
@@ -567,6 +565,37 @@ namespace Blasphemous2Mod
             }
         }
 
+        // configParryWindowMultiplier
+
+        [HarmonyPatch(typeof(BladeParryAbility), nameof(BladeParryAbility.Awake))]
+        class BladeParryAbilityPatch1
+        {
+            static void Postfix(ref BladeParryAbility __instance)
+            {
+                if (configParryWindowMultiplier.Value <= 1)
+                    return;
+                __instance.parryCounterTime *= configParryWindowMultiplier.Value;
+                __instance.ParryDefaultWindow *= configParryWindowMultiplier.Value;
+                __instance.perfectParryCounterTime *= configParryWindowMultiplier.Value;
+                __instance.guardSlideWindowTime *= configParryWindowMultiplier.Value;
+                __instance.guardSlideInvencibilityExtraTime *= configParryWindowMultiplier.Value;
+                __instance.parryCounterInvencibilityExtraTime *= configParryWindowMultiplier.Value;
+            }
+        }
+        [HarmonyPatch(typeof(RapierParryAbility), nameof(RapierParryAbility.Awake))]
+        class RapierParryAbilityPatch1
+        {
+            static void Postfix(ref RapierParryAbility __instance)
+            {
+                if (configParryWindowMultiplier.Value <= 1)
+                    return;
+                __instance.parryCounterTime *= configParryWindowMultiplier.Value;
+                __instance.ParryDefaultWindow *= configParryWindowMultiplier.Value;
+                __instance.guardSlideWindowTime *= configParryWindowMultiplier.Value;
+                __instance.guardSlideInvencibilityExtraTime *= configParryWindowMultiplier.Value;
+                __instance.parryCounterInvencibilityExtraTime *= configParryWindowMultiplier.Value;
+            }
+        }
 
         // MAIN MOD CLASSES
 
