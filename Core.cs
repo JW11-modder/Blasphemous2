@@ -1,14 +1,22 @@
 ﻿using HarmonyLib;
 using Il2Cpp;
+using Il2CppFMOD;
 using Il2CppGame._3rd_party.Kinematic2D.Implementation.Scripts.Character_Abilities.Item_Usage;
 using Il2CppGame.Components.Attack;
+using Il2CppHutongGames.PlayMaker.Actions;
+using Il2CppInterop.Runtime;
 using Il2CppLightbug.Kinematic2D.Core;
 using Il2CppLightbug.Kinematic2D.Implementation;
+using Il2CppMono.CSharp;
+using Il2CppSystem;
+using Il2CppTGK.Audio;
 using Il2CppTGK.Game.Components;
 using Il2CppTGK.Game.Components.Abilities;
 using Il2CppTGK.Game.Components.AlteredStates.Data;
 using Il2CppTGK.Game.Components.Attack;
 using Il2CppTGK.Game.Components.Attack.Data;
+using Il2CppTGK.Game.Components.Audio.Players;
+using Il2CppTGK.Game.Components.Beads;
 using Il2CppTGK.Game.Components.Guilt;
 using Il2CppTGK.Game.Components.Health;
 using Il2CppTGK.Game.Components.Interactables;
@@ -16,18 +24,26 @@ using Il2CppTGK.Game.Components.Inventory;
 using Il2CppTGK.Game.Components.Loot;
 using Il2CppTGK.Game.Components.Misc;
 using Il2CppTGK.Game.Components.Player;
+using Il2CppTGK.Game.Components.Projectiles.MotionTypes;
 using Il2CppTGK.Game.Components.StatsSystem;
 using Il2CppTGK.Game.Components.StatsSystem.Data;
+using Il2CppTGK.Game.Loot;
 using Il2CppTGK.Game.Managers;
+using Il2CppTGK.Game.Managers.UISound;
+using Il2CppTGK.Game.PopupMessages;
+using Il2CppTGK.Game.Systems;
 using Il2CppTGK.Game.WeaponMemory;
 using Il2CppTGK.Inventory;
 using MelonLoader;
 using MelonLoader.Preferences;
 using UnityEngine;
+using UnityEngine.Analytics;
+using UnityEngine.Playables;
+using static Unity.Burst.Intrinsics.X86.Avx;
 
 
 
-[assembly: MelonInfo(typeof(Blasphemous2Mod.Core), "Blasphemous2Mod", "1.0.6", "jw11-modder", null)]
+[assembly: MelonInfo(typeof(Blasphemous2Mod.Core), "Blasphemous2Mod", "1.0.11", "jw11-modder", null)]
 [assembly: MelonGame("The Game Kitchen", "Blasphemous 2")]
 
 namespace Blasphemous2Mod
@@ -41,16 +57,19 @@ namespace Blasphemous2Mod
 
         private static MelonPreferences_Entry<bool> configNoPlayerDamage;
         private static MelonPreferences_Entry<bool> configInfiniteFervor;
+        private static MelonPreferences_Entry<bool> configNoGuilt;
         private static MelonPreferences_Entry<bool> configInfiniteWSkill;
         private static MelonPreferences_Entry<bool> configInfiniteBile;
         private static MelonPreferences_Entry<bool> configInfiniteJump;
         private static MelonPreferences_Entry<bool> configInfiniteDash;
         private static MelonPreferences_Entry<bool> configInfiniteItems;
         private static MelonPreferences_Entry<bool> configFreeUnlock;
+        private static MelonPreferences_Entry<bool> configFreezeTimer;
         //private static MelonPreferences_Entry<bool> configAlwaysWarp;
         //private static MelonPreferences_Entry<bool> configShowMap;
 
-        private static MelonPreferences_Entry<float> configPlayerDamageMultiplier;
+        private static MelonPreferences_Entry<float> configPlayerDDamageMultiplier;
+        private static MelonPreferences_Entry<float> configPlayerRDamageMultiplier;
         private static MelonPreferences_Entry<float> configPlayerMovementMultiplier;
         private static MelonPreferences_Entry<float> configTearsMultiplier;
         private static MelonPreferences_Entry<float> configPlayerExperienceMultiplier;
@@ -62,10 +81,13 @@ namespace Blasphemous2Mod
         private static InteractorComponent playerInteractor;
         private static CharacterController2D playerController;
 
+
         private static MelonPreferences_Entry<KeyCode> configMenuToggle;
 
         private static MelonPreferences_Category ModConfCategory;
-        private static List<MelonPreferences_Category> CustomCategoryList = new List<MelonPreferences_Category>();
+        private static List<MelonPreferences_Entry<KeyCode>> confHotKeys = [];
+        private static MelonPreferences_Entry<bool> configUseHotkeys;
+        private static List<MelonPreferences_Category> CustomCategoryList = [];
 
         public static bool showCheatsPopup = false;
 
@@ -132,16 +154,19 @@ namespace Blasphemous2Mod
 
             configNoPlayerDamage = ToggleCategory.CreateEntry<bool>("configNoPlayerDamage", false, "Disable damage to player");
             configInfiniteFervor = ToggleCategory.CreateEntry<bool>("configInfiniteFervor", false, "Fervor is always full");
+            configNoGuilt = ToggleCategory.CreateEntry<bool>("configNoGuilt", false, "No guilt accumulation");
             configInfiniteWSkill = ToggleCategory.CreateEntry<bool>("configInfiniteWSkill", false, "Weapon skill charge is always full");
             configInfiniteBile = ToggleCategory.CreateEntry<bool>("configInfiniteBile", false, "Bile flasks are always full");
             configInfiniteJump = ToggleCategory.CreateEntry<bool>("configInfiniteJump", false, "Unlimited air jump");
             configInfiniteDash = ToggleCategory.CreateEntry<bool>("configInfiniteDash", false, "Unlimited dash");
             configFreeUnlock = ToggleCategory.CreateEntry<bool>("configFreeUnlock", false, "Free weapon memory unlock");
+            //configFreezeTimer = ToggleCategory.CreateEntry<bool>("configFreezeTimer", false, "Freeze internal game timer (for Sentinel achievement)");
             //configInfiniteItems = ToggleCategory.CreateEntry<bool>("configInfiniteItems", false, "Items amount doesn't decrease");
             //configAlwaysWarp = ToggleCategory.CreateEntry<bool>("configAlwaysWarp", false, "Enable warp to any potential target");
             //configShowMap = ToggleCategory.CreateEntry<bool>("configShowMap", false, "Reveal area map on enter");
 
-            configPlayerDamageMultiplier = MultiplierFloatCategory.CreateEntry<float>("configPlayerDamageMultiplier", 1f, "Player damage multiplier", validator: new ValueRange<float>(1f, 20f));
+            configPlayerDDamageMultiplier = MultiplierFloatCategory.CreateEntry<float>("configPlayerDDamageMultiplier", 1f, "Dealt damage multiplier", validator: new ValueRange<float>(1f, 20f));
+            configPlayerRDamageMultiplier = MultiplierFloatCategory.CreateEntry<float>("configPlayerRDamageMultiplier", 1f, "Received damage multiplier", validator: new ValueRange<float>(0f, 1f));
             configPlayerMovementMultiplier = MultiplierFloatCategory.CreateEntry<float>("configPlayerMovementMultiplier", 1f, "Player movement speed multiplier", validator: new ValueRange<float>(1f, 5f));
             configTearsMultiplier = MultiplierFloatCategory.CreateEntry<float>("configTearsMultiplier", 1f, "Tears gain multiplier", validator: new ValueRange<float>(1f, 20f));
             configPlayerExperienceMultiplier = MultiplierFloatCategory.CreateEntry<float>("configPlayerExperienceMultiplier", 1f, "Experience (orbs) gain multiplier", validator: new ValueRange<float>(1f, 20f));
@@ -162,6 +187,17 @@ namespace Blasphemous2Mod
 
             ModConfCategory = MelonPreferences.CreateCategory("JModConfiguration");
             configMenuToggle = ModConfCategory.CreateEntry("ToggleKey", KeyCode.F7, "Main Menu Toggle Key");
+
+            configUseHotkeys = ModConfCategory.CreateEntry<bool>("configUseHotkeys", false, "Enable use of hotkeys to toggle options");
+            confHotKeys.Add(ModConfCategory.CreateEntry("configHotKey1", KeyCode.F1, "Disable damage to player"));
+            confHotKeys.Add(ModConfCategory.CreateEntry("configHotKey2", KeyCode.F2, "Fervor is always full"));
+            confHotKeys.Add(ModConfCategory.CreateEntry("configHotKey3", KeyCode.F3, "No guilt accumulation"));
+            confHotKeys.Add(ModConfCategory.CreateEntry("configHotKey4", KeyCode.F4, "Weapon skill charge is always full"));
+            confHotKeys.Add(ModConfCategory.CreateEntry("configHotKey5", KeyCode.F5, "Bile flasks are always full"));
+            confHotKeys.Add(ModConfCategory.CreateEntry("configHotKey6", KeyCode.F6, "Unlimited air jump"));
+            confHotKeys.Add(ModConfCategory.CreateEntry("configHotKey7", KeyCode.F8, "Unlimited dash"));
+            confHotKeys.Add(ModConfCategory.CreateEntry("configHotKey8", KeyCode.F9, "Free weapon memory unlock"));
+
             CustomCategoryList.Clear();
             foreach (var category in MelonPreferences.Categories)
             {
@@ -243,61 +279,48 @@ namespace Blasphemous2Mod
         }
 
         // configNoPlayerDamage
-        // configPlayerDamageMultiplier
 
-        [HarmonyPatch(typeof(HealthComponent), nameof(HealthComponent.ApplyDamage), new Type[] { typeof(int) })]
+        [HarmonyPatch(typeof(HealthComponent), nameof(HealthComponent.ApplyDamage), [typeof(int)])]
         class ApplyDamagePatch1
         {
             static bool Prefix(ref HealthComponent __instance, ref int damage)
             {
-                if (!configNoPlayerDamage.Value && configPlayerDamageMultiplier.Value <= 1)
+                if (!configNoPlayerDamage.Value && configPlayerRDamageMultiplier.Value == 1)
                     return true;
                 if (__instance.stats == playerStats && configNoPlayerDamage.Value)
-
                     damage = 0;
-
-                if (__instance.stats != playerStats && configPlayerDamageMultiplier.Value > 1)
-
-                    damage = Mathf.RoundToInt(damage * configPlayerDamageMultiplier.Value);
-
+                else if (__instance.stats == playerStats && 0 < configPlayerRDamageMultiplier.Value && configPlayerRDamageMultiplier.Value < 1)
+                    damage = Mathf.RoundToInt(damage * configPlayerRDamageMultiplier.Value);
                 return true;
             }
         }
 
-        [HarmonyPatch(typeof(HealthComponent), nameof(HealthComponent.ApplyDamage), new Type[] { typeof(AttackTypeID), typeof(int) })]
+        [HarmonyPatch(typeof(HealthComponent), nameof(HealthComponent.ApplyDamage), [typeof(AttackTypeID), typeof(int)])]
         class ApplyDamagePatch2
         {
-            static bool Prefix(ref HealthComponent __instance, ref AttackTypeID attack, ref int damage)
+            static bool Prefix(ref HealthComponent __instance,  ref int damage)
             {
-                if (!configNoPlayerDamage.Value && configPlayerDamageMultiplier.Value <= 1)
+                if (!configNoPlayerDamage.Value && configPlayerRDamageMultiplier.Value == 1)
                     return true;
                 if (__instance.stats == playerStats && configNoPlayerDamage.Value)
-
                     damage = 0;
-
-                if (__instance.stats != playerStats && configPlayerDamageMultiplier.Value > 1)
-
-                    damage = Mathf.RoundToInt(damage * configPlayerDamageMultiplier.Value);
-
+                else if (__instance.stats == playerStats && 0 < configPlayerRDamageMultiplier.Value && configPlayerRDamageMultiplier.Value < 1)
+                    damage = Mathf.RoundToInt(damage * configPlayerRDamageMultiplier.Value);
                 return true;
             }
         }
 
-        [HarmonyPatch(typeof(HealthComponent), nameof(HealthComponent.ApplyDamage), new Type[] { typeof(AlteredStatusTypeID), typeof(int) })]
+        [HarmonyPatch(typeof(HealthComponent), nameof(HealthComponent.ApplyDamage), [typeof(AlteredStatusTypeID), typeof(int)])]
         class ApplyDamagePatch3
         {
             static bool Prefix(ref HealthComponent __instance, ref AlteredStatusTypeID attack, ref int damage)
             {
-                if (!configNoPlayerDamage.Value && configPlayerDamageMultiplier.Value <= 1)
+                if (!configNoPlayerDamage.Value && configPlayerRDamageMultiplier.Value == 1)
                     return true;
                 if (__instance.stats == playerStats && configNoPlayerDamage.Value)
-
                     damage = 0;
-
-                if (__instance.stats != playerStats && configPlayerDamageMultiplier.Value > 1)
-
-                    damage = Mathf.RoundToInt(damage * configPlayerDamageMultiplier.Value);
-
+                else if (__instance.stats == playerStats && 0 < configPlayerRDamageMultiplier.Value && configPlayerRDamageMultiplier.Value < 1)
+                    damage = Mathf.RoundToInt(damage * configPlayerRDamageMultiplier.Value);
                 return true;
             }
         }
@@ -312,6 +335,19 @@ namespace Blasphemous2Mod
                 if (!configInfiniteFervor.Value)
                     return;
                 playerStats.SetCurrentToMax(__instance.fervourStat);
+            }
+        }
+
+        // configNoGuilt
+
+        [HarmonyPatch(typeof(UIGuiltIconWidget), nameof(UIGuiltIconWidget.UpdateLevel))]
+        class UIGuiltBarPatch1
+        {
+            static void Postfix(ref UIGuiltIconWidget __instance)
+            {
+                if (!configNoGuilt.Value)
+                    return;
+                playerStats.SetCurrentValue(__instance.guiltStat, 0);
             }
         }
 
@@ -390,6 +426,30 @@ namespace Blasphemous2Mod
                 return true;
             }
         }
+        [HarmonyPatch(typeof(MeaCulpaSwordProjectileMotion), nameof(MeaCulpaSwordProjectileMotion.FixedUpdate))]
+        class MeaCulpaSwordProjectileMotionPatch1
+        {
+            static bool Prefix(ref MeaCulpaSwordProjectileMotion __instance)
+            {
+                if (!configInfiniteWSkill.Value)
+                    return true;
+                if (__instance.delayLeft > 0f)
+                    __instance.delayLeft = 0f;
+                return true;
+            }
+        }
+        [HarmonyPatch(typeof(MeaCulpaPhantomTeleportAbility), nameof(MeaCulpaPhantomTeleportAbility.OnUpdate))]
+        class MeaCulpaPhantomTeleportAbilityPatch1
+        {
+            static bool Prefix(ref MeaCulpaPhantomTeleportAbility __instance)
+            {
+                if (!configInfiniteWSkill.Value)
+                    return true;
+                if (__instance.projectileSpawnerAttackCooldownLeft > 0f)
+                    __instance.projectileSpawnerAttackCooldownLeft = 0.0001f;
+                return true;
+            }
+        }
         [HarmonyPatch(typeof(MeaCulpaBerserkModeFiller), nameof(MeaCulpaBerserkModeFiller.Update))]
         class MeaCulpaBerserkModePatch1
         {
@@ -439,7 +499,7 @@ namespace Blasphemous2Mod
 
         // configInfiniteJump
 
-        [HarmonyPatch(typeof(AirJump), nameof(AirJump.PerformJump), new Type[] { typeof(int) })]
+        [HarmonyPatch(typeof(AirJump), nameof(AirJump.PerformJump), new System.Type[] { typeof(int) })]
         class PerformJumpPatch2
         {
             static void Postfix(ref AirJump __instance)
@@ -507,7 +567,7 @@ namespace Blasphemous2Mod
 
         // configFreeUnlock
 
-        [HarmonyPatch(typeof(WeaponMemoryManager), nameof(WeaponMemoryManager.CanAffordWeaponMemory), new Type[] { typeof(WeaponMemoryID), typeof(bool) })]
+        [HarmonyPatch(typeof(WeaponMemoryManager), nameof(WeaponMemoryManager.CanAffordWeaponMemory), new System.Type[] { typeof(WeaponMemoryID), typeof(bool) })]
         class WeaponMemoryManagerPatch1
         {
             static void Postfix(ref WeaponMemoryManager __instance, ref WeaponMemoryID id, ref bool __result)
@@ -517,7 +577,7 @@ namespace Blasphemous2Mod
                 __result = true;
             }
         }
-        [HarmonyPatch(typeof(WeaponMemoryManager), nameof(WeaponMemoryManager.CanAffordWeaponMemory), new Type[] { typeof(int), typeof(bool) })]
+        [HarmonyPatch(typeof(WeaponMemoryManager), nameof(WeaponMemoryManager.CanAffordWeaponMemory), new System.Type[] { typeof(int), typeof(bool) })]
         class WeaponMemoryManagerPatch2
         {
             static void Postfix(ref WeaponMemoryManager __instance, ref int id, ref bool __result)
@@ -528,9 +588,75 @@ namespace Blasphemous2Mod
             }
         }
 
+        // configPlayerDamageMultiplier
+        class OrigDamage
+        {
+            public Il2CppSystem.Collections.Generic.Dictionary<int, int> pDamage = new();
+            public Il2CppSystem.Collections.Generic.Dictionary<int, int> eDamage = new();
+        }
+
+        [HarmonyPatch(typeof(AttackResolutionSystem), nameof(AttackResolutionSystem.BuildAttackInfo))]
+        class AttackResolutionSystemPatch1
+        {
+            static bool Prefix(AttackHit attackHit, CharacterController2D owner, out OrigDamage __state)
+            {
+                __state = new();
+                if (configPlayerDDamageMultiplier.Value <= 1)
+                    return true;
+                if (owner == playerController && attackHit.attackInfo.attackHits.Count > 0)
+                    for (int i = 0; i < attackHit.attackInfo.attackHits.Count; i++)
+                    {
+                        if (attackHit.attackInfo.attackHits[i].attackDamage.physicalAttackSources.Count > 0)
+                            for (int j = 0; j < attackHit.attackInfo.attackHits[i].attackDamage.physicalAttackSources.Count; j++)
+                            {
+                                __state.pDamage.Add(j, attackHit.attackInfo.attackHits[i].attackDamage.physicalAttackSources[j].baseDamage);
+                                PhysicalAttackSource pas;
+                                pas = attackHit.attackInfo.attackHits[i].attackDamage.physicalAttackSources[j];
+                                pas.baseDamage = Mathf.RoundToInt(__state.pDamage[j] * configPlayerDDamageMultiplier.Value);
+                                attackHit.attackInfo.attackHits[i].attackDamage.physicalAttackSources[j] = pas;
+                            }
+                        if (attackHit.attackInfo.attackHits[i].attackDamage.elementalAttackSources.Count > 0)
+                            for (int j = 0; j < attackHit.attackInfo.attackHits[i].attackDamage.elementalAttackSources.Count; j++)
+                            {
+                                __state.eDamage.Add(j, attackHit.attackInfo.attackHits[i].attackDamage.elementalAttackSources[j].baseDamage);
+                                ElementalAttackSource eas;
+                                eas = attackHit.attackInfo.attackHits[i].attackDamage.elementalAttackSources[j];
+                                eas.baseDamage = Mathf.RoundToInt(__state.eDamage[j] * configPlayerDDamageMultiplier.Value);
+                                attackHit.attackInfo.attackHits[i].attackDamage.elementalAttackSources[j] = eas;
+                            }
+                    }
+                return true;
+            }
+            static void Postfix(AttackHit attackHit, CharacterController2D owner, OrigDamage __state)
+            {
+                if (configPlayerDDamageMultiplier.Value <= 1)
+                    return;
+                if (owner == playerController && attackHit.attackInfo.attackHits.Count > 0)
+                    for (int i = 0; i < attackHit.attackInfo.attackHits.Count; i++)
+                    {
+                        if (attackHit.attackInfo.attackHits[i].attackDamage.physicalAttackSources.Count > 0)
+                            for (int j = 0; j < attackHit.attackInfo.attackHits[i].attackDamage.physicalAttackSources.Count; j++)
+                            {
+                                PhysicalAttackSource pas;
+                                pas = attackHit.attackInfo.attackHits[i].attackDamage.physicalAttackSources[j];
+                                pas.baseDamage = __state.pDamage[j];
+                                attackHit.attackInfo.attackHits[i].attackDamage.physicalAttackSources[j] = pas;
+                            }
+                        if (attackHit.attackInfo.attackHits[i].attackDamage.elementalAttackSources.Count > 0)
+                            for (int j = 0; j < attackHit.attackInfo.attackHits[i].attackDamage.elementalAttackSources.Count; j++)
+                            {
+                                ElementalAttackSource eas;
+                                eas = attackHit.attackInfo.attackHits[i].attackDamage.elementalAttackSources[j];
+                                eas.baseDamage = __state.eDamage[j];
+                                attackHit.attackInfo.attackHits[i].attackDamage.elementalAttackSources[j] = eas;
+                            }
+                    }
+            }
+        }
+
         // configPlayerMovementMultiplier
 
-        [HarmonyPatch(typeof(CharacterMotor<CharacterBody2DComponent, CharacterBody2DImpl, CharacterCollisions2D>), nameof(CharacterMotor<CharacterBody2DComponent, CharacterBody2DImpl, CharacterCollisions2D>.Move), new Type[] { typeof(Vector3), typeof(float), typeof(bool), typeof(bool) })]
+        [HarmonyPatch(typeof(CharacterMotor<CharacterBody2DComponent, CharacterBody2DImpl, CharacterCollisions2D>), nameof(CharacterMotor<CharacterBody2DComponent, CharacterBody2DImpl, CharacterCollisions2D>.Move), new System.Type[] { typeof(Vector3), typeof(float), typeof(bool), typeof(bool) })]
         class CharacterMotorPatch4
         {
             static bool Prefix(ref Vector3 deltaPosition, float deltaTime, bool groundedMovement, bool updateData, ref CharacterMotor2D __instance)
@@ -549,19 +675,36 @@ namespace Blasphemous2Mod
         [HarmonyPatch(typeof(LootCreationComponent), nameof(LootCreationComponent.GiveReward))]
         class GiveRewardPatch1
         {
+            static EnemyRewardData origRewardData;
             static bool Prefix(ref LootCreationComponent __instance)
             {
-                if (configTearsMultiplier.Value <= 1 && configPlayerExperienceMultiplier.Value <= 1)
-                    return true;
+                origRewardData = new()
+                {
+                    orbsReward = __instance.rewardData.orbsReward,
+                    orbsXpReward = __instance.rewardData.orbsXpReward,
+                    familiarsExpReward = __instance.rewardData.familiarsExpReward,
+                    tearsReward = __instance.rewardData.tearsReward
+                };
+
                 if (configPlayerExperienceMultiplier.Value > 1)
                 {
-                    __instance.rewardData?.orbsReward = Mathf.RoundToInt(__instance.orbsReward * configPlayerExperienceMultiplier.Value);
-                    __instance.rewardData?.orbsXpReward = Mathf.RoundToInt(__instance.orbsXpReward * configPlayerExperienceMultiplier.Value);
-                    __instance.rewardData?.familiarsExpReward = Mathf.RoundToInt(__instance.familiarExpReward * configPlayerExperienceMultiplier.Value);
+                    __instance.rewardData?.orbsReward = Mathf.RoundToInt(__instance.rewardData.orbsReward * configPlayerExperienceMultiplier.Value);
+                    __instance.rewardData?.orbsXpReward = Mathf.RoundToInt(__instance.rewardData.orbsXpReward * configPlayerExperienceMultiplier.Value);
+                    __instance.rewardData?.familiarsExpReward = Mathf.RoundToInt(__instance.rewardData.familiarsExpReward * configPlayerExperienceMultiplier.Value);
                 }
                 if (configTearsMultiplier.Value > 1)
-                    __instance.rewardData?.tearsReward = Mathf.RoundToInt(__instance.tearsReward * configTearsMultiplier.Value);
+                    __instance.rewardData?.tearsReward = Mathf.RoundToInt(__instance.rewardData.tearsReward * configTearsMultiplier.Value);
                 return true;
+            }
+            static void Postfix(ref LootCreationComponent __instance)
+            {
+                if (origRewardData != null)
+                {
+                    __instance.rewardData.orbsReward = origRewardData.orbsReward;
+                    __instance.rewardData.orbsXpReward = origRewardData.orbsXpReward;
+                    __instance.rewardData.familiarsExpReward = origRewardData.familiarsExpReward;
+                    __instance.rewardData.tearsReward = origRewardData.tearsReward;
+                }
             }
         }
 
@@ -602,9 +745,62 @@ namespace Blasphemous2Mod
         public override void OnUpdate()
         {
 
-            if (Event.current != null)
-                if ((Event.current.keyCode == (configMenuToggle.Value)) && (Event.current.type == EventType.KeyDown))
-                    SwitchMenu();
+            if (UnityEngine.Event.current != null)
+                if (UnityEngine.Event.current.type == EventType.KeyDown)
+                {
+                    if (UnityEngine.Event.current.keyCode == configMenuToggle.Value)
+                        SwitchMenu(false);
+                    if (UnityEngine.Event.current.keyCode == KeyCode.Escape && showCheatsPopup)
+                        SwitchMenu(true);
+                    if (configUseHotkeys.Value)
+                        for (int i = 0; i < confHotKeys.Count; i++)
+                            if (UnityEngine.Event.current.keyCode == confHotKeys[i].Value)
+                                ToggleOption(i);
+                }
+        }
+
+        public static void ToggleOption(int i)
+        {
+            switch (i)
+            {
+                case 0:
+                    ToggleNotification(configNoPlayerDamage);
+                    break;
+                case 1:
+                    ToggleNotification(configInfiniteFervor);
+                    break;
+                case 2:
+                    ToggleNotification(configNoGuilt);
+                    break;
+                case 3:
+                    ToggleNotification(configInfiniteWSkill);
+                    break;
+                case 4:
+                    ToggleNotification(configInfiniteBile);
+                    break;
+                case 5:
+                    ToggleNotification(configInfiniteJump);
+                    break;
+                case 6:
+                    ToggleNotification(configInfiniteDash);
+                    break;
+                case 7:
+                    ToggleNotification(configFreeUnlock);
+                    break;
+
+            }
+        }
+
+        public static void ToggleNotification(MelonPreferences_Entry<bool> toggle)
+        {
+            AudioManager audioManager = Il2CppTGK.Game.CoreCache.AudioManager;
+            UISoundManager soundManager = Il2CppTGK.Game.CoreCache.UISoundManager;
+            //UINavigationHelper uiHelper = Il2CppTGK.Game.CoreCache.UINavigationHelper;
+            toggle.Value = !toggle.Value;
+            string val = toggle.Value ? " On" : " Off";
+            int aeId = toggle.Value ? 3 : 28;
+            audioManager.currentWrapper?.PlayOneShot(soundManager.config.soundEvents[aeId].audioEvent.GetEventID());
+            //uiHelper.ShowPopup("Option toggled", toggle.DisplayName + val);
         }
 
         public override void OnGUI()
@@ -612,9 +808,9 @@ namespace Blasphemous2Mod
             ShowMenu();
         }
 
-        public static void SwitchMenu()
+        public static void SwitchMenu(bool isEscape)
         {
-            if (!showCheatsPopup)
+            if (!showCheatsPopup && !isEscape)
                 showCheatsPopup = !showCheatsPopup;
             else
             {
@@ -660,7 +856,7 @@ namespace Blasphemous2Mod
 
                 if (GUI.Button(new Rect(325, 810, 200, 35), "Save settings and close"))
                 {
-                    SwitchMenu();
+                    SwitchMenu(false);
                 }
 
                 GUI.EndGroup();
@@ -669,17 +865,22 @@ namespace Blasphemous2Mod
 
         public static void ShowBoolMenu(ref int xAxis, ref int yAxis, ref MelonPreferences_Category cat)
         {
-            foreach (MelonPreferences_Entry<bool> toggle in cat.Entries)
+            int i = 0;
+            foreach (MelonPreferences_Entry<bool> toggle in cat.Entries.Cast<MelonPreferences_Entry<bool>>())
             {
-                toggle.Value = GUI.Toggle(new Rect(xAxis, yAxis, 800, 20), toggle.Value, toggle.DisplayName, JModStyleT);
+                string displayName = toggle.DisplayName;
+                if (configUseHotkeys.Value)
+                    displayName += " (" + confHotKeys[i].Value.ToString() + ")";
+                toggle.Value = GUI.Toggle(new Rect(xAxis, yAxis, 800, 20), toggle.Value, displayName, JModStyleT);
                 xAxis = 20;
                 yAxis += 35;
+                i++;
             }
         }
 
         public static void ShowFloatMenu(ref int xAxis, ref int yAxis, ref MelonPreferences_Category cat)
         {
-            foreach (MelonPreferences_Entry<float> mult in cat.Entries)
+            foreach (MelonPreferences_Entry<float> mult in cat.Entries.Cast<MelonPreferences_Entry<float>>())
             {
                 string multLabel = mult.DisplayName;
                 ValueRange<float> range;
@@ -712,7 +913,7 @@ namespace Blasphemous2Mod
         }
         public static void ShowIntMenu(ref int xAxis, ref int yAxis, ref MelonPreferences_Category cat)
         {
-            foreach (MelonPreferences_Entry<int> mult in cat.Entries)
+            foreach (MelonPreferences_Entry<int> mult in cat.Entries.Cast<MelonPreferences_Entry<int>>())
             {
                 string multLabel = mult.DisplayName;
                 ValueRange<int> range;
